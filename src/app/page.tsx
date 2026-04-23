@@ -8,17 +8,12 @@ export default function Home() {
 
   useEffect(() => {
     const token = localStorage.getItem('token');
-    if (token) {
-      router.push('/dashboard');
-    } else {
-      router.push('/login');
-    }
+    router.push(token ? '/dashboard' : '/login');
   }, [router]);
 
   return (
     <div className="min-h-screen flex items-center justify-center">
-      <p>⏳ Redirecionando...</p>
+      <p className="text-gray-500">⏳ Redirecionando...</p>
     </div>
   );
-}
 }
