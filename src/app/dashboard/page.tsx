@@ -4,9 +4,15 @@ import { useEffect, useState } from 'react';
 import AppLayout from '@/components/AppLayout';
 import { apiFetch } from '@/lib/api';
 import Link from 'next/link';
+import { Trophy, MapPin, Calendar, ChevronRight } from 'lucide-react';
 
 type Canto = { id: string; titulo: string; compositor: string; estilo: string; momentoMissa: string; tom: string };
 type DiaLiturgico = { titulo?: string; tempoLiturgico?: string; cor?: string; ciclo?: string };
+type MinisterioRanking = { id: string; nome: string; paroquia: string; pontos: number; ranking: number };
+type EventoProximo = {
+  id: string; titulo: string; data: string; local?: string;
+  ministerio: { nome: string; paroquia: string };
+};
 
 const TEMPO_LABELS: Record<string, string> = {
   comum: 'Tempo Comum', quaresma: 'Quaresma', pascoa: 'Páscoa',
@@ -21,12 +27,18 @@ const COR_LITURGICA: Record<string, { dot: string; label: string }> = {
   rosa:     { dot: '#EC4899', label: 'Rosa' },
 };
 
+function fmtData(iso: string) {
+  return new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
+}
+
 export default function DashboardPage() {
   const [usuario, setUsuario] = useState<any>(null);
   const [totalCantos, setTotalCantos] = useState(0);
   const [totalSetlists, setTotalSetlists] = useState(0);
   const [cantosRecentes, setCantosRecentes] = useState<Canto[]>([]);
   const [diaLiturgico, setDiaLiturgico] = useState<DiaLiturgico | null>(null);
+  const [ranking, setRanking] = useState<MinisterioRanking[]>([]);
+  const [eventosProximos, setEventosProximos] = useState<EventoProximo[]>([]);
   const dataHoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
   useEffect(() => {
@@ -41,15 +53,22 @@ export default function DashboardPage() {
     apiFetch(`/api/calendario/dia/${hoje}`).then(r => r.json()).then(d => {
       if (d.success) setDiaLiturgico(d.dados);
     }).catch(() => {});
+    apiFetch('/api/ministerios/ranking').then(r => r.json()).then(d => {
+      if (d.success) setRanking(d.dados.slice(0, 3));
+    }).catch(() => {});
+    apiFetch('/api/ministerios/eventos-proximos').then(r => r.json()).then(d => {
+      if (d.success) setEventosProximos(d.dados.slice(0, 4));
+    }).catch(() => {});
   }, []);
 
   const corLit = COR_LITURGICA[diaLiturgico?.cor || ''];
+  const medalha = (r: number) => r === 1 ? '🥇' : r === 2 ? '🥈' : '🥉';
 
   return (
     <AppLayout>
       <div className="p-8 max-w-6xl">
 
-        {/* Hero — dia litúrgico (inspirado em musicasparamissa.com.br) */}
+        {/* Hero — dia litúrgico */}
         <div className="rounded-2xl p-6 mb-8 relative overflow-hidden"
           style={{ background: 'linear-gradient(135deg, var(--primary) 0%, #0d3272 100%)' }}>
           <div className="relative z-10">
@@ -86,7 +105,6 @@ export default function DashboardPage() {
               </Link>
             </div>
           </div>
-          {/* Decoração */}
           <div className="absolute right-6 top-4 text-8xl opacity-10 select-none">♪</div>
         </div>
 
@@ -114,7 +132,85 @@ export default function DashboardPage() {
           ))}
         </div>
 
-        {/* Cantos recentes (carrossel inspirado em Cifra Club / Letras) */}
+        {/* Comunidade: Ranking + Eventos */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+          {/* Top 3 Ranking */}
+          <div className="rounded-xl border overflow-hidden" style={{ background: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+            <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border)', background: 'var(--page-bg)' }}>
+              <span className="font-bold text-sm flex items-center gap-2" style={{ color: 'var(--text)' }}>
+                <Trophy size={15} style={{ color: 'var(--accent)' }} /> Ranking da Comunidade
+              </span>
+              <Link href="/comunidade" className="text-xs font-semibold hover:underline" style={{ color: 'var(--primary)' }}>
+                Ver completo →
+              </Link>
+            </div>
+            {ranking.length === 0 ? (
+              <div className="p-6 text-center">
+                <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Nenhum ministério cadastrado ainda.</p>
+                <Link href="/comunidade" className="text-xs font-semibold mt-2 inline-block hover:underline" style={{ color: 'var(--primary)' }}>
+                  Cadastre o seu →
+                </Link>
+              </div>
+            ) : ranking.map(m => (
+              <Link key={m.id} href="/comunidade"
+                className="flex items-center gap-3 px-5 py-3 border-b last:border-0 transition hover:bg-gray-50"
+                style={{ borderColor: 'var(--border-light)' }}>
+                <span className="text-lg w-7">{medalha(m.ranking)}</span>
+                <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
+                  style={{ background: 'var(--primary)' }}>
+                  {m.nome.charAt(0)}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-semibold text-sm truncate" style={{ color: 'var(--text)' }}>{m.nome}</p>
+                  <p className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>{m.paroquia}</p>
+                </div>
+                <span className="font-black text-xs shrink-0" style={{ color: 'var(--primary)' }}>{m.pontos} pts</span>
+                <ChevronRight size={14} style={{ color: 'var(--text-muted)' }} />
+              </Link>
+            ))}
+          </div>
+
+          {/* Próximos eventos */}
+          <div className="rounded-xl border overflow-hidden" style={{ background: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+            <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border)', background: 'var(--page-bg)' }}>
+              <span className="font-bold text-sm flex items-center gap-2" style={{ color: 'var(--text)' }}>
+                <Calendar size={15} style={{ color: 'var(--primary)' }} /> Próximos Eventos
+              </span>
+              <Link href="/comunidade" className="text-xs font-semibold hover:underline" style={{ color: 'var(--primary)' }}>
+                Ver todos →
+              </Link>
+            </div>
+            {eventosProximos.length === 0 ? (
+              <div className="p-6 text-center">
+                <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Nenhum evento próximo.</p>
+                <Link href="/comunidade" className="text-xs font-semibold mt-2 inline-block hover:underline" style={{ color: 'var(--primary)' }}>
+                  Cadastre um evento →
+                </Link>
+              </div>
+            ) : eventosProximos.map(ev => (
+              <div key={ev.id} className="flex items-center gap-3 px-5 py-3 border-b last:border-0"
+                style={{ borderColor: 'var(--border-light)' }}>
+                <div className="w-10 h-10 rounded-xl flex flex-col items-center justify-center shrink-0 text-center"
+                  style={{ background: 'var(--primary-light)' }}>
+                  <span className="text-[10px] font-black leading-none" style={{ color: 'var(--primary)' }}>
+                    {fmtData(ev.data).split(' ')[0]}
+                  </span>
+                  <span className="text-[10px] uppercase font-bold leading-none" style={{ color: 'var(--primary)' }}>
+                    {fmtData(ev.data).split(' ')[1]}
+                  </span>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-semibold text-sm truncate" style={{ color: 'var(--text)' }}>{ev.titulo}</p>
+                  <p className="text-xs flex items-center gap-1 truncate" style={{ color: 'var(--text-muted)' }}>
+                    <MapPin size={10} /> {ev.ministerio.nome}{ev.local ? ` · ${ev.local}` : ''}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Cantos recentes */}
         {cantosRecentes.length > 0 && (
           <div>
             <div className="flex items-center justify-between mb-4">

@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import AppLayout from '@/components/AppLayout';
 import { apiFetch } from '@/lib/api';
+import { Heart, Plus, Zap, X, CheckCircle2 } from 'lucide-react';
+import { useToast } from '@/components/Toast';
 
 type Canto = {
   id: string; titulo: string; compositor: string; estilo: string;
@@ -20,7 +22,15 @@ const DIFICULDADE_COR: Record<string, string> = {
   basico: '#16A34A', intermediario: '#D97706', avancado: '#DC2626',
 };
 
+type CifraImportada = { titulo: string; compositor: string; cifra: string; tom: string; linkOrigem: string };
+
+const MOMENTOS_LISTA = Object.keys({
+  entrada: '', gloria: '', salmo: '', aleluia: '',
+  ofertorio: '', sanctus: '', comunhao: '', acao_gracas: '', saida: '',
+});
+
 export default function BibliotecaPage() {
+  const { toast } = useToast();
   const [cantos, setCantos] = useState<Canto[]>([]);
   const [total, setTotal] = useState(0);
   const [pagina, setPagina] = useState(1);
@@ -28,6 +38,59 @@ export default function BibliotecaPage() {
   const [selecionado, setSelecionado] = useState<Canto | null>(null);
   const [aba, setAba] = useState<'letra' | 'cifra'>('letra');
   const [filtros, setFiltros] = useState({ busca: '', estilo: '', dificuldade: '', momento: '' });
+
+  // Importar Cifra Club
+  const [modalCifra, setModalCifra] = useState(false);
+  const [cifraUrl, setCifraUrl] = useState('');
+  const [buscandoCifra, setBuscandoCifra] = useState(false);
+  const [cifraImportada, setCifraImportada] = useState<CifraImportada | null>(null);
+  const [formCifra, setFormCifra] = useState({
+    titulo: '', compositor: '', estilo: 'solene', dificuldade: 'basico',
+    momentoMissa: 'entrada', tom: '', cifra: '', instrumento: 'violao',
+  });
+  const [salvandoCifra, setSalvandoCifra] = useState(false);
+
+  async function buscarCifra() {
+    if (!cifraUrl.includes('cifraclub.com.br')) {
+      toast('Informe uma URL válida do Cifra Club', 'error'); return;
+    }
+    setBuscandoCifra(true);
+    try {
+      const res = await apiFetch('/api/cantos/importar-cifra', { method: 'POST', body: JSON.stringify({ url: cifraUrl }) });
+      const data = await res.json();
+      if (data.success) {
+        setCifraImportada(data.dados);
+        setFormCifra(f => ({ ...f, titulo: data.dados.titulo, compositor: data.dados.compositor, tom: data.dados.tom, cifra: data.dados.cifra }));
+      } else {
+        toast(data.erro || 'Erro ao buscar cifra', 'error');
+      }
+    } catch {
+      toast('Erro de conexão', 'error');
+    }
+    setBuscandoCifra(false);
+  }
+
+  async function salvarCifraImportada() {
+    if (!formCifra.titulo || !formCifra.compositor) { toast('Preencha título e compositor', 'error'); return; }
+    setSalvandoCifra(true);
+    try {
+      const res = await apiFetch('/api/cantos', {
+        method: 'POST',
+        body: JSON.stringify({ ...formCifra, duracao: 0, letra: '', notas: cifraImportada?.linkOrigem ? `Importado de: ${cifraImportada.linkOrigem}` : '' }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        toast('Canto importado com sucesso!');
+        setModalCifra(false); setCifraUrl(''); setCifraImportada(null);
+        buscar(1);
+      } else {
+        toast(data.erro || 'Erro ao salvar', 'error');
+      }
+    } catch {
+      toast('Erro ao salvar', 'error');
+    }
+    setSalvandoCifra(false);
+  }
 
   async function buscar(pg = 1, f = filtros) {
     setCarregando(true);
@@ -58,6 +121,11 @@ export default function BibliotecaPage() {
       <div className="border-b px-8 py-4 sticky top-0 z-10"
         style={{ background: 'var(--card-bg)', borderColor: 'var(--border)' }}>
         <div className="flex items-center gap-4 max-w-6xl">
+          <button onClick={() => { setModalCifra(true); setCifraImportada(null); setCifraUrl(''); }}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black text-white transition hover:opacity-90 shrink-0"
+            style={{ background: '#F59E0B' }}>
+            <Zap size={14} fill="currentColor" /> IMPORTAR CIFRA CLUB
+          </button>
           <div className="flex-1 relative">
             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">🔍</span>
             <input
@@ -118,35 +186,53 @@ export default function BibliotecaPage() {
           ) : (
             <div className="grid grid-cols-3 gap-3">
               {cantos.map((c) => (
-                <button key={c.id} onClick={() => { setSelecionado(s => s?.id === c.id ? null : c); setAba('letra'); }}
-                  className="text-left rounded-xl p-4 border transition-all hover:shadow-md group"
+                <div key={c.id}
+                  className="relative rounded-xl border transition-all hover:shadow-md group cursor-pointer"
                   style={{
                     background: selecionado?.id === c.id ? 'var(--primary-light)' : 'var(--card-bg)',
                     borderColor: selecionado?.id === c.id ? 'var(--primary)' : 'var(--border)',
                   }}>
-                  <div className="w-10 h-10 rounded-lg flex items-center justify-center text-base mb-3 shrink-0"
-                    style={{ background: c.estilo === 'solene' ? 'var(--solene-bg)' : 'var(--carismatico-bg)' }}>
-                    🎵
-                  </div>
-                  <p className="font-semibold text-sm leading-snug mb-0.5 group-hover:text-blue-700 transition line-clamp-2"
-                    style={{ color: 'var(--text)' }}>{c.titulo}</p>
-                  <p className="text-xs mb-3 truncate" style={{ color: 'var(--text-muted)' }}>{c.compositor}</p>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs px-2 py-0.5 rounded-full font-medium"
-                      style={{
-                        background: c.estilo === 'solene' ? 'var(--solene-bg)' : 'var(--carismatico-bg)',
-                        color: c.estilo === 'solene' ? 'var(--solene)' : 'var(--carismatico)',
-                      }}>
-                      {c.estilo === 'solene' ? 'Solene' : 'Carism.'}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      {c.tom && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{c.tom}</span>}
-                      <span className="text-xs font-medium" style={{ color: DIFICULDADE_COR[c.dificuldade] }}>
-                        {c.dificuldade?.charAt(0).toUpperCase()}
-                      </span>
+                  <button onClick={() => { setSelecionado(s => s?.id === c.id ? null : c); setAba('letra'); }}
+                    className="text-left w-full p-4">
+                    <div className="w-10 h-10 rounded-lg flex items-center justify-center text-base mb-3 shrink-0"
+                      style={{ background: c.estilo === 'solene' ? 'var(--solene-bg)' : 'var(--carismatico-bg)' }}>
+                      🎵
                     </div>
+                    <p className="font-semibold text-sm leading-snug mb-0.5 group-hover:text-blue-700 transition line-clamp-2"
+                      style={{ color: 'var(--text)' }}>{c.titulo}</p>
+                    <p className="text-xs mb-3 truncate" style={{ color: 'var(--text-muted)' }}>{c.compositor}</p>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs px-2 py-0.5 rounded-full font-medium"
+                        style={{
+                          background: c.estilo === 'solene' ? 'var(--solene-bg)' : 'var(--carismatico-bg)',
+                          color: c.estilo === 'solene' ? 'var(--solene)' : 'var(--carismatico)',
+                        }}>
+                        {c.estilo === 'solene' ? 'Solene' : 'Carism.'}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {c.tom && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{c.tom}</span>}
+                        <span className="text-xs font-medium" style={{ color: DIFICULDADE_COR[c.dificuldade] }}>
+                          {c.dificuldade?.charAt(0).toUpperCase()}
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                  {/* Hover actions */}
+                  <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button title="Favoritar"
+                      className="w-7 h-7 rounded-lg flex items-center justify-center transition hover:scale-110"
+                      style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', color: '#EC4899' }}
+                      onClick={e => e.stopPropagation()}>
+                      <Heart size={13} />
+                    </button>
+                    <button title="Adicionar à setlist"
+                      className="w-7 h-7 rounded-lg flex items-center justify-center transition hover:scale-110"
+                      style={{ background: 'var(--primary)', color: '#fff' }}
+                      onClick={e => e.stopPropagation()}>
+                      <Plus size={13} />
+                    </button>
                   </div>
-                </button>
+                </div>
               ))}
             </div>
           )}
@@ -220,6 +306,110 @@ export default function BibliotecaPage() {
           </div>
         )}
       </div>
+
+      {/* Modal importar Cifra Club */}
+      {modalCifra && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)' }}>
+          <div className="w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden" style={{ background: 'var(--card-bg)' }}>
+            <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor: 'var(--border)', background: '#F59E0B' }}>
+              <div className="flex items-center gap-2 text-white font-black text-sm">
+                <Zap size={16} fill="white" /> Importar do Cifra Club
+              </div>
+              <button onClick={() => setModalCifra(false)}><X size={20} className="text-white" /></button>
+            </div>
+
+            <div className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+              <div>
+                <label className="text-xs font-semibold mb-1 block" style={{ color: 'var(--text-secondary)' }}>
+                  URL da cifra no Cifra Club
+                </label>
+                <div className="flex gap-2">
+                  <input value={cifraUrl} onChange={e => setCifraUrl(e.target.value)}
+                    placeholder="https://www.cifraclub.com.br/artista/musica/"
+                    className="flex-1 px-3 py-2.5 rounded-lg text-sm focus:outline-none"
+                    style={{ background: 'var(--page-bg)', border: '1.5px solid var(--border)', color: 'var(--text)' }} />
+                  <button onClick={buscarCifra} disabled={buscandoCifra || !cifraUrl}
+                    className="px-4 py-2.5 rounded-lg text-sm font-bold text-white disabled:opacity-50 transition hover:opacity-90"
+                    style={{ background: '#F59E0B' }}>
+                    {buscandoCifra ? 'Buscando...' : 'Buscar'}
+                  </button>
+                </div>
+                <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+                  Cole a URL da música no Cifra Club. Título, compositor e cifra serão preenchidos automaticamente.
+                </p>
+              </div>
+
+              {cifraImportada && (
+                <>
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold"
+                    style={{ background: '#ECFDF5', color: '#065F46' }}>
+                    <CheckCircle2 size={16} /> Dados importados! Revise e salve na biblioteca.
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    {[
+                      { key: 'titulo', label: 'Título *', type: 'input' },
+                      { key: 'compositor', label: 'Compositor *', type: 'input' },
+                      { key: 'tom', label: 'Tom', type: 'input', placeholder: 'Ex: G, Am, D...' },
+                    ].map(({ key, label, placeholder }) => (
+                      <div key={key}>
+                        <label className="text-xs font-semibold mb-1 block" style={{ color: 'var(--text-secondary)' }}>{label}</label>
+                        <input value={(formCifra as any)[key]} onChange={e => setFormCifra(f => ({ ...f, [key]: e.target.value }))}
+                          placeholder={placeholder}
+                          className="w-full px-3 py-2 rounded-lg text-sm focus:outline-none"
+                          style={{ background: 'var(--page-bg)', border: '1.5px solid var(--border)', color: 'var(--text)' }} />
+                      </div>
+                    ))}
+                    <div>
+                      <label className="text-xs font-semibold mb-1 block" style={{ color: 'var(--text-secondary)' }}>Momento da Missa</label>
+                      <select value={formCifra.momentoMissa} onChange={e => setFormCifra(f => ({ ...f, momentoMissa: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-lg text-sm focus:outline-none cursor-pointer"
+                        style={{ background: 'var(--page-bg)', border: '1.5px solid var(--border)', color: 'var(--text)' }}>
+                        {MOMENTOS_LISTA.map(m => <option key={m} value={m}>{MOMENTOS[m] || m}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold mb-1 block" style={{ color: 'var(--text-secondary)' }}>Estilo</label>
+                      <select value={formCifra.estilo} onChange={e => setFormCifra(f => ({ ...f, estilo: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-lg text-sm focus:outline-none cursor-pointer"
+                        style={{ background: 'var(--page-bg)', border: '1.5px solid var(--border)', color: 'var(--text)' }}>
+                        <option value="solene">Solene</option>
+                        <option value="carismatico">Carismático</option>
+                        <option value="ambos">Ambos</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold mb-1 block" style={{ color: 'var(--text-secondary)' }}>Dificuldade</label>
+                      <select value={formCifra.dificuldade} onChange={e => setFormCifra(f => ({ ...f, dificuldade: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-lg text-sm focus:outline-none cursor-pointer"
+                        style={{ background: 'var(--page-bg)', border: '1.5px solid var(--border)', color: 'var(--text)' }}>
+                        <option value="basico">Básico</option>
+                        <option value="intermediario">Intermediário</option>
+                        <option value="avancado">Avançado</option>
+                      </select>
+                    </div>
+                  </div>
+                  {formCifra.cifra && (
+                    <div>
+                      <label className="text-xs font-semibold mb-1 block" style={{ color: 'var(--text-secondary)' }}>
+                        Cifra importada (prévia)
+                      </label>
+                      <pre className="text-xs p-3 rounded-lg overflow-auto max-h-40 font-mono leading-relaxed"
+                        style={{ background: 'var(--page-bg)', border: '1px solid var(--border)', color: 'var(--text-secondary)' }}>
+                        {formCifra.cifra.slice(0, 600)}{formCifra.cifra.length > 600 ? '\n...' : ''}
+                      </pre>
+                    </div>
+                  )}
+                  <button onClick={salvarCifraImportada} disabled={salvandoCifra}
+                    className="w-full py-3 rounded-xl text-sm font-bold text-white disabled:opacity-50 transition hover:opacity-90"
+                    style={{ background: 'var(--primary)' }}>
+                    {salvandoCifra ? 'Salvando...' : '💾 Salvar na Biblioteca'}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </AppLayout>
   );
 }

@@ -18,17 +18,19 @@ export const metadata: Metadata = {
   description: "Portal de Músicas Litúrgicas para Comunidades Católicas",
 };
 
+import { ToastProvider } from '@/components/Toast';
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-      >
-        {children}
+    <html lang="pt-BR">
+      <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
+        <ToastProvider>
+          {children}
+        </ToastProvider>
       </body>
     </html>
   );
