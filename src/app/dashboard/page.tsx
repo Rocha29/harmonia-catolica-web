@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import AppLayout from '@/components/AppLayout';
 import { apiFetch } from '@/lib/api';
 import Link from 'next/link';
-import { Trophy, MapPin, Calendar, ChevronRight } from 'lucide-react';
+import { Trophy, MapPin, Calendar, ChevronRight, Activity, Zap } from 'lucide-react';
 
 type Canto = { id: string; titulo: string; compositor: string; estilo: string; momentoMissa: string; tom: string };
 type DiaLiturgico = { titulo?: string; tempoLiturgico?: string; cor?: string; ciclo?: string };
@@ -39,6 +39,8 @@ export default function DashboardPage() {
   const [diaLiturgico, setDiaLiturgico] = useState<DiaLiturgico | null>(null);
   const [ranking, setRanking] = useState<MinisterioRanking[]>([]);
   const [eventosProximos, setEventosProximos] = useState<EventoProximo[]>([]);
+  const [saude, setSaude] = useState<{ dominada: number; geladeira: number; nova: number; estudando: number; total: number } | null>(null);
+  const [deckPreview, setDeckPreview] = useState<{ titulo: string; status: string } | null>(null);
   const dataHoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
   useEffect(() => {
@@ -58,6 +60,12 @@ export default function DashboardPage() {
     }).catch(() => {});
     apiFetch('/api/ministerios/eventos-proximos').then(r => r.json()).then(d => {
       if (d.success) setEventosProximos(d.dados.slice(0, 4));
+    }).catch(() => {});
+    apiFetch('/api/cantos/saude').then(r => r.json()).then(d => {
+      if (d.success) setSaude(d.dados);
+    }).catch(() => {});
+    apiFetch('/api/cantos/deck').then(r => r.json()).then(d => {
+      if (d.success && d.dados?.length > 0) setDeckPreview({ titulo: d.dados[0].titulo, status: d.dados[0].status });
     }).catch(() => {});
   }, []);
 
@@ -131,6 +139,90 @@ export default function DashboardPage() {
             </Link>
           ))}
         </div>
+
+        {/* V2: Saúde do Repertório + Flashcard preview */}
+        {saude && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+            {/* Saúde do Repertório */}
+            <div className="rounded-xl border p-5" style={{ background: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+              <div className="flex items-center justify-between mb-4">
+                <span className="font-bold text-sm flex items-center gap-2" style={{ color: 'var(--text)' }}>
+                  <Activity size={15} style={{ color: 'var(--primary)' }} /> Saúde do Repertório
+                </span>
+                <Link href="/biblioteca" className="text-xs font-semibold hover:underline" style={{ color: 'var(--primary)' }}>
+                  Ver biblioteca →
+                </Link>
+              </div>
+              <div className="space-y-3">
+                {[
+                  { label: 'Dominadas',   key: 'dominada'  as const, color: '#16A34A' },
+                  { label: 'Na geladeira', key: 'geladeira' as const, color: '#2563EB' },
+                  { label: 'Novas',        key: 'nova'      as const, color: '#7C3AED' },
+                  { label: 'Estudando',    key: 'estudando' as const, color: '#D97706' },
+                ].map(({ label, key, color }) => {
+                  const val = saude[key];
+                  const pct = saude.total > 0 ? Math.round((val / saude.total) * 100) : 0;
+                  return (
+                    <div key={key}>
+                      <div className="flex justify-between text-xs mb-1" style={{ color: 'var(--text-muted)' }}>
+                        <span>{label}</span>
+                        <span className="font-bold" style={{ color }}>{val}</span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full" style={{ background: 'var(--border)' }}>
+                        <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: color }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <Link href="/ensaio"
+                className="mt-4 w-full block text-center py-2 rounded-lg text-xs font-black uppercase tracking-wider transition hover:opacity-90"
+                style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}>
+                Renovar Repertório →
+              </Link>
+            </div>
+
+            {/* Flashcard preview */}
+            <div className="rounded-xl border p-5 flex flex-col" style={{ background: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+              <div className="flex items-center justify-between mb-4">
+                <span className="font-bold text-sm flex items-center gap-2" style={{ color: 'var(--text)' }}>
+                  <Zap size={15} style={{ color: 'var(--accent)' }} /> Flashcards de Ensaio
+                </span>
+                <Link href="/ensaio" className="text-xs font-semibold hover:underline" style={{ color: 'var(--primary)' }}>
+                  Abrir deck →
+                </Link>
+              </div>
+              {deckPreview ? (
+                <div className="flex-1 flex flex-col justify-between">
+                  <div className="flex items-center gap-3 p-4 rounded-xl" style={{ background: 'var(--page-bg)', border: '1px solid var(--border-light)' }}>
+                    <div className="w-10 h-10 rounded-full flex items-center justify-center text-lg shrink-0"
+                      style={{ background: 'var(--primary-light)' }}>
+                      🎵
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-bold text-sm truncate" style={{ color: 'var(--text)' }}>{deckPreview.titulo}</p>
+                      <p className="text-[10px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                        {deckPreview.status === 'nova' ? 'Nunca tocada pelo ministério' : 'Precisa ser reaquecida'}
+                      </p>
+                    </div>
+                    <ChevronRight size={18} style={{ color: 'var(--text-muted)' }} />
+                  </div>
+                  <Link href="/ensaio"
+                    className="mt-4 w-full block text-center py-2.5 rounded-xl text-sm font-black text-white transition hover:opacity-90"
+                    style={{ background: 'var(--primary)' }}>
+                    Iniciar Deck ✦
+                  </Link>
+                </div>
+              ) : (
+                <div className="flex-1 flex flex-col items-center justify-center gap-2 text-center py-4">
+                  <p className="text-2xl">🎉</p>
+                  <p className="font-bold text-sm" style={{ color: 'var(--text)' }}>Repertório em dia!</p>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Todas as músicas já estão dominadas.</p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Comunidade: Ranking + Eventos */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">

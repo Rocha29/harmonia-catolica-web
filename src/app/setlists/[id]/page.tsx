@@ -4,8 +4,9 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import AppLayout from '@/components/AppLayout';
 import { apiFetch } from '@/lib/api';
+import { Sun, Moon, Minimize2, ChevronLeft, ChevronRight, Zap } from 'lucide-react';
 
-type Canto = { id: string; titulo: string; compositor: string; estilo: string; tom: string; duracao: number; momentoMissa: string };
+type Canto = { id: string; titulo: string; compositor: string; estilo: string; tom: string; duracao: number; momentoMissa: string; letra?: string };
 type SetlistCanto = { cantoId: string; ordem: number; tom: string; notas?: string; canto: Canto };
 type Setlist = { id: string; titulo: string; data: string; estilo: string; duracao: number; linkPublico: string; cantos: SetlistCanto[] };
 
@@ -31,6 +32,9 @@ export default function SetlistBuilderPage() {
   const [resultados, setResultados] = useState<Canto[]>([]);
   const [buscando, setBuscando] = useState(false);
   const [copiado, setCopiado] = useState(false);
+  const [performanceMode, setPerformanceMode] = useState(false);
+  const [isDark, setIsDark] = useState(true);
+  const [livreIdx, setLivreIdx] = useState(0);
 
   async function carregar() {
     const res = await apiFetch(`/api/setlists/${id}`);
@@ -114,6 +118,11 @@ export default function SetlistBuilderPage() {
               className="px-4 py-2 rounded-lg text-sm font-medium text-white transition hover:opacity-90"
               style={{ background: '#25D366' }}>
               📱 WhatsApp
+            </button>
+            <button onClick={() => { setPerformanceMode(true); setLivreIdx(0); }}
+              className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold text-white transition hover:opacity-90"
+              style={{ background: 'var(--primary)' }}>
+              <Zap size={15} fill="currentColor" /> MODO LIVE
             </button>
           </div>
         </div>
@@ -254,6 +263,119 @@ export default function SetlistBuilderPage() {
           )}
         </div>
       </div>
+      {/* ── Performance Mode overlay ── */}
+      {performanceMode && (() => {
+        const cantosOrdenados = MOMENTOS.flatMap(m =>
+          setlist.cantos.filter(sc => sc.canto.momentoMissa === m.key)
+        );
+        const total = cantosOrdenados.length;
+        const safeIdx = total > 0 ? livreIdx % total : 0;
+        const atual = cantosOrdenados[safeIdx];
+        const bg = isDark ? '#0F172A' : '#F8FAFC';
+        const fg = isDark ? '#F1F5F9' : '#0F172A';
+        const muted = isDark ? '#94A3B8' : '#64748B';
+        const border = isDark ? '#1E293B' : '#E2E8F0';
+
+        return (
+          <div className="fixed inset-0 z-[60] flex flex-col" style={{ background: bg }}>
+            {/* Top bar */}
+            <div className="flex items-center justify-between px-6 py-4 border-b shrink-0" style={{ borderColor: border }}>
+              <div className="flex items-center gap-3">
+                <Zap size={18} style={{ color: 'var(--primary)' }} fill="currentColor" />
+                <span className="font-black text-sm uppercase tracking-widest" style={{ color: 'var(--primary)' }}>
+                  MODO LIVE
+                </span>
+                <span className="text-xs px-2 py-0.5 rounded-full font-bold" style={{ background: border, color: muted }}>
+                  {setlist.titulo}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button onClick={() => setIsDark(v => !v)}
+                  className="p-2 rounded-full transition hover:opacity-70"
+                  style={{ background: border, color: muted }}>
+                  {isDark ? <Sun size={16} /> : <Moon size={16} />}
+                </button>
+                <button onClick={() => setPerformanceMode(false)}
+                  className="p-2 rounded-full transition hover:opacity-70"
+                  style={{ background: border, color: muted }}>
+                  <Minimize2 size={16} />
+                </button>
+              </div>
+            </div>
+
+            {total === 0 ? (
+              <div className="flex-1 flex items-center justify-center">
+                <p className="text-lg font-bold" style={{ color: muted }}>Nenhum canto na setlist ainda.</p>
+              </div>
+            ) : (
+              <>
+                {/* Card central */}
+                <div className="flex-1 flex flex-col items-center justify-center px-8 py-10 text-center overflow-hidden">
+                  <p className="text-xs font-black uppercase tracking-widest mb-4" style={{ color: 'var(--primary)' }}>
+                    {MOMENTOS.find(m => m.key === atual.canto.momentoMissa)?.icon}{' '}
+                    {MOMENTOS.find(m => m.key === atual.canto.momentoMissa)?.label}
+                  </p>
+
+                  <h2 className="text-5xl font-black leading-tight mb-3" style={{ color: fg }}>
+                    {atual.canto.titulo}
+                  </h2>
+                  <p className="text-xl font-medium mb-2" style={{ color: muted }}>
+                    {atual.canto.compositor}
+                  </p>
+                  <span className="px-4 py-1.5 rounded-full text-sm font-black uppercase"
+                    style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}>
+                    Tom: {atual.tom || atual.canto.tom}
+                  </span>
+
+                  {atual.canto.letra && (
+                    <div className="mt-8 max-w-xl w-full max-h-48 overflow-y-auto text-left rounded-2xl px-6 py-4"
+                      style={{ background: border, color: fg }}>
+                      <pre className="text-sm leading-relaxed whitespace-pre-wrap font-sans">{atual.canto.letra}</pre>
+                    </div>
+                  )}
+
+                  {atual.notas && (
+                    <p className="mt-4 text-sm italic" style={{ color: muted }}>📝 {atual.notas}</p>
+                  )}
+                </div>
+
+                {/* Navigation */}
+                <div className="shrink-0 flex flex-col items-center gap-4 pb-8">
+                  {/* Dots */}
+                  <div className="flex gap-1.5">
+                    {cantosOrdenados.map((_, i) => (
+                      <button key={i} onClick={() => setLivreIdx(i)}
+                        className="rounded-full transition-all"
+                        style={{
+                          width: i === safeIdx ? 24 : 8,
+                          height: 8,
+                          background: i === safeIdx ? 'var(--primary)' : border,
+                        }} />
+                    ))}
+                  </div>
+
+                  {/* Prev / counter / Next */}
+                  <div className="flex items-center gap-6">
+                    <button onClick={() => setLivreIdx(v => (v - 1 + total) % total)}
+                      className="w-14 h-14 rounded-full flex items-center justify-center transition hover:opacity-80"
+                      style={{ background: border, color: fg }}>
+                      <ChevronLeft size={24} />
+                    </button>
+                    <span className="text-sm font-bold w-16 text-center" style={{ color: muted }}>
+                      {safeIdx + 1} / {total}
+                    </span>
+                    <button onClick={() => setLivreIdx(v => (v + 1) % total)}
+                      className="w-14 h-14 rounded-full flex items-center justify-center transition hover:opacity-80 text-white"
+                      style={{ background: 'var(--primary)' }}>
+                      <ChevronRight size={24} />
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        );
+      })()}
     </AppLayout>
   );
 }

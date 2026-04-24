@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { LayoutDashboard, Music, CalendarDays, ListMusic, Users } from 'lucide-react';
+import { LayoutDashboard, Music, CalendarDays, ListMusic, Users, RotateCcw } from 'lucide-react';
 import Link from 'next/link';
 import Sidebar from './Sidebar';
 import { apiFetch } from '@/lib/api';
@@ -12,6 +12,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/calendario': 'Calendário Litúrgico',
   '/biblioteca': 'Biblioteca de Cantos',
   '/setlists':   'Minhas Setlists',
+  '/ensaio':     'Descoberta de Repertório',
   '/comunidade': 'Comunidade',
 };
 
@@ -19,6 +20,7 @@ const mobileNav = [
   { href: '/dashboard',  icon: LayoutDashboard, label: 'Início' },
   { href: '/biblioteca', icon: Music,            label: 'Biblioteca' },
   { href: '/setlists',   icon: ListMusic,        label: 'Setlists' },
+  { href: '/ensaio',     icon: RotateCcw,        label: 'Ensaios' },
   { href: '/comunidade', icon: Users,            label: 'Comunidade' },
 ];
 

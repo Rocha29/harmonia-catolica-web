@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { LayoutDashboard, Music, CalendarDays, ListMusic, Sparkles, LogOut, Users } from 'lucide-react';
+import { LayoutDashboard, Music, CalendarDays, ListMusic, Sparkles, LogOut, Users, RotateCcw } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 
 const navItems = [
@@ -11,6 +11,7 @@ const navItems = [
   { href: '/calendario', icon: CalendarDays,     label: 'Calendário' },
   { href: '/biblioteca', icon: Music,            label: 'Biblioteca' },
   { href: '/setlists',   icon: ListMusic,        label: 'Setlists' },
+  { href: '/ensaio',     icon: RotateCcw,         label: 'Ensaios' },
   { href: '/comunidade', icon: Users,            label: 'Comunidade' },
 ];
 
