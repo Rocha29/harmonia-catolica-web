@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import AppLayout from '@/components/AppLayout';
 import { apiFetch } from '@/lib/api';
 import Link from 'next/link';
-import { Trophy, MapPin, Calendar, ChevronRight, Activity, Zap } from 'lucide-react';
+import { Trophy, MapPin, Calendar, ChevronRight, Activity, Zap, BookOpen } from 'lucide-react';
+import LiturgiaModal, { type LiturgiaData } from '@/components/LiturgiaModal';
 
 type Canto = { id: string; titulo: string; compositor: string; estilo: string; momentoMissa: string; tom: string };
 type DiaLiturgico = { titulo?: string; tempoLiturgico?: string; cor?: string; ciclo?: string };
@@ -41,6 +42,8 @@ export default function DashboardPage() {
   const [eventosProximos, setEventosProximos] = useState<EventoProximo[]>([]);
   const [saude, setSaude] = useState<{ dominada: number; geladeira: number; nova: number; estudando: number; total: number } | null>(null);
   const [deckPreview, setDeckPreview] = useState<{ titulo: string; status: string } | null>(null);
+  const [liturgia, setLiturgia] = useState<LiturgiaData | null>(null);
+  const [liturgiaAberta, setLiturgiaAberta] = useState(false);
   const dataHoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
   useEffect(() => {
@@ -67,6 +70,10 @@ export default function DashboardPage() {
     apiFetch('/api/cantos/deck').then(r => r.json()).then(d => {
       if (d.success && d.dados?.length > 0) setDeckPreview({ titulo: d.dados[0].titulo, status: d.dados[0].status });
     }).catch(() => {});
+    fetch('https://liturgia.up.railway.app/')
+      .then(r => r.json())
+      .then(d => { if (d?.evangelho?.texto) setLiturgia(d); })
+      .catch(() => {});
   }, []);
 
   const corLit = COR_LITURGICA[diaLiturgico?.cor || ''];
@@ -100,7 +107,7 @@ export default function DashboardPage() {
                 <span className="text-sm text-blue-200">Ciclo {diaLiturgico.ciclo}</span>
               )}
             </div>
-            <div className="flex gap-3 mt-5">
+            <div className="flex gap-3 mt-5 flex-wrap">
               <Link href="/calendario"
                 className="px-4 py-2 rounded-lg text-sm font-semibold text-white transition"
                 style={{ background: 'rgba(255,255,255,0.15)' }}>
@@ -111,6 +118,13 @@ export default function DashboardPage() {
                 style={{ background: 'var(--accent)', color: '#1a1a1a' }}>
                 + Nova setlist
               </Link>
+              {liturgia && (
+                <button onClick={() => setLiturgiaAberta(true)}
+                  className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white transition hover:opacity-80"
+                  style={{ background: 'rgba(255,255,255,0.18)', border: '1.5px solid rgba(255,255,255,0.3)' }}>
+                  <BookOpen size={14} /> Leituras Completas
+                </button>
+              )}
             </div>
           </div>
           <div className="absolute right-6 top-4 text-8xl opacity-10 select-none">♪</div>
@@ -341,6 +355,9 @@ export default function DashboardPage() {
           </div>
         )}
       </div>
+      {liturgia && liturgiaAberta && (
+        <LiturgiaModal dados={liturgia} onClose={() => setLiturgiaAberta(false)} />
+      )}
     </AppLayout>
   );
 }
