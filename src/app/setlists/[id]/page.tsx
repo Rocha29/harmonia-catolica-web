@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import AppLayout from '@/components/AppLayout';
 import { apiFetch } from '@/lib/api';
-import { Sun, Moon, Minimize2, ChevronLeft, ChevronRight, Zap } from 'lucide-react';
+import { Sun, Moon, Minimize2, ChevronLeft, ChevronRight, Zap, BookOpen } from 'lucide-react';
+import LiturgiaModal, { type LiturgiaData } from '@/components/LiturgiaModal';
 
 type Canto = { id: string; titulo: string; compositor: string; estilo: string; tom: string; duracao: number; momentoMissa: string; letra?: string };
 type SetlistCanto = { cantoId: string; ordem: number; tom: string; notas?: string; canto: Canto };
@@ -35,6 +36,10 @@ export default function SetlistBuilderPage() {
   const [performanceMode, setPerformanceMode] = useState(false);
   const [isDark, setIsDark] = useState(true);
   const [livreIdx, setLivreIdx] = useState(0);
+  const [litContexto, setLitContexto] = useState<{ festa?: string; graue?: string; tempo?: string; ciclo?: string; evangelho?: string } | null>(null);
+  const [liturgiaHoje, setLiturgiaHoje] = useState<LiturgiaData | null>(null);
+  const [liturgiaAberta, setLiturgiaAberta] = useState(false);
+  const [expandirEvangelho, setExpandirEvangelho] = useState(false);
 
   async function carregar() {
     const res = await apiFetch(`/api/setlists/${id}`);
@@ -44,6 +49,24 @@ export default function SetlistBuilderPage() {
   }
 
   useEffect(() => { carregar(); }, [id]);
+
+  // Buscar contexto litúrgico para a data da setlist
+  useEffect(() => {
+    if (!setlist) return;
+    const dataStr = setlist.data?.split('T')[0];
+    if (!dataStr) return;
+    apiFetch(`/api/calendario/dia/${dataStr}`)
+      .then(r => r.json())
+      .then(d => { if (d.success) setLitContexto(d.dados); })
+      .catch(() => {});
+    const hojeStr = new Date().toISOString().split('T')[0];
+    if (dataStr === hojeStr) {
+      fetch('https://liturgia.up.railway.app/')
+        .then(r => r.json())
+        .then(d => { if (d?.evangelho?.texto) setLiturgiaHoje(d); })
+        .catch(() => {});
+    }
+  }, [setlist?.id]);
 
   useEffect(() => {
     if (!momentoAberto) { setResultados([]); return; }
@@ -261,8 +284,78 @@ export default function SetlistBuilderPage() {
               </div>
             </div>
           )}
+
+          {/* Liturgia da Missa */}
+          {litContexto && (() => {
+            const COR_DOT: Record<string, string> = {
+              branco: '#D1D5DB', verde: '#16A34A', roxo: '#7C3AED', vermelho: '#DC2626', rosa: '#EC4899',
+            };
+            const dot = COR_DOT[(litContexto.graue ?? '').toLowerCase()] ?? 'var(--primary)';
+            const evPartes = (litContexto.evangelho ?? '').split('\n\n');
+            const evRef = evPartes.length >= 2 ? evPartes[0].trim() : '';
+            const evCorpo = evPartes.length >= 2 ? evPartes.slice(1).join('\n\n').trim() : litContexto.evangelho ?? '';
+            const hojeStr = new Date().toISOString().split('T')[0];
+            const isHoje = (setlist.data?.split('T')[0] ?? '') === hojeStr;
+
+            return (
+              <div className="mt-6 pt-5 border-t" style={{ borderColor: 'var(--border)' }}>
+                <p className="text-xs font-semibold uppercase tracking-widest mb-3" style={{ color: 'var(--text-muted)' }}>
+                  Liturgia da Missa
+                </p>
+
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: dot }} />
+                  <span className="text-xs font-semibold" style={{ color: 'var(--text)' }}>
+                    {litContexto.tempo ?? 'Tempo Comum'}
+                  </span>
+                </div>
+
+                {litContexto.festa && (
+                  <p className="text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>{litContexto.festa}</p>
+                )}
+                {litContexto.ciclo && (
+                  <p className="text-[10px] mb-3" style={{ color: 'var(--text-muted)' }}>Ciclo {litContexto.ciclo}</p>
+                )}
+
+                {evCorpo ? (
+                  <div className="rounded-lg p-3" style={{ background: 'var(--page-bg)', border: '1px solid var(--border-light)' }}>
+                    <p className="text-[10px] font-black uppercase tracking-widest mb-1.5" style={{ color: 'var(--primary)' }}>
+                      <BookOpen size={9} className="inline mr-1" />
+                      Evangelho{evRef ? ` · ${evRef}` : ''}
+                    </p>
+                    <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                      {expandirEvangelho || evCorpo.length <= 200 ? evCorpo : evCorpo.slice(0, 200) + '…'}
+                    </p>
+                    {evCorpo.length > 200 && (
+                      <button onClick={() => setExpandirEvangelho(v => !v)}
+                        className="text-[10px] font-bold mt-1 hover:underline"
+                        style={{ color: 'var(--primary)' }}>
+                        {expandirEvangelho ? 'Ver menos ▲' : 'Ver completo ▼'}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs italic" style={{ color: 'var(--text-muted)' }}>
+                    Evangelho não disponível para esta data.
+                  </p>
+                )}
+
+                {isHoje && liturgiaHoje && (
+                  <button onClick={() => setLiturgiaAberta(true)}
+                    className="mt-3 w-full flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-bold transition hover:opacity-80"
+                    style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}>
+                    <BookOpen size={12} /> Leituras Completas
+                  </button>
+                )}
+              </div>
+            );
+          })()}
         </div>
       </div>
+      {liturgiaHoje && liturgiaAberta && (
+        <LiturgiaModal dados={liturgiaHoje} onClose={() => setLiturgiaAberta(false)} />
+      )}
+
       {/* ── Performance Mode overlay ── */}
       {performanceMode && (() => {
         const cantosOrdenados = MOMENTOS.flatMap(m =>
