@@ -1,36 +1,96 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Harmonia Católica — Web
 
-## Getting Started
+Frontend do portal de música litúrgica católica, construído com **Next.js 14 App Router**, TypeScript e Tailwind CSS.
 
-First, run the development server:
+---
+
+## Stack
+
+| Camada | Tecnologia |
+|--------|-----------|
+| Framework | Next.js 14 (App Router) |
+| Linguagem | TypeScript |
+| Estilo | Tailwind CSS + CSS Variables |
+| Ícones | Lucide React |
+| Auth | JWT (token em `localStorage`) |
+| API | Express 5 — [`harmonia-catolica-api`](https://github.com/Rocha29/harmonia-catolica-api) |
+
+---
+
+## Funcionalidades
+
+### Dashboard
+- **Liturgia em tempo real** — dia litúrgico, cor e tempo litúrgico exibidos no Hero
+- **Leituras Completas** — modal com 1ª Leitura, Salmo Responsorial (refrão em destaque), 2ª Leitura (quando houver) e Evangelho, consumidos diretamente da API pública [liturgia.up.railway.app](https://liturgia.up.railway.app/)
+- **Saúde do Repertório** — gráfico de barras com cantos dominados, na geladeira, novos e em estudo
+- **Flashcards de Ensaio** — prévia do próximo cartão do deck com CTA para iniciar o ensaio
+- Estatísticas de cantos, setlists e perfil do músico
+- Ranking da comunidade e próximos eventos
+
+### Biblioteca de Cantos (`/biblioteca`)
+- Busca por título, compositor, estilo e momento da missa
+- Paginação e filtros combinados
+
+### Setlists (`/setlists` e `/setlists/[id]`)
+- Criação e gestão de setlists por data e perfil (solene / carismático)
+- Builder com busca inline por momento da missa (Entrada, Glória, Salmo, etc.)
+- Compartilhamento via link público e WhatsApp
+- **Modo Live** — overlay fullscreen para uso no altar:
+  - Navegação anterior/próxima com indicadores por pontos
+  - Exibição de letra e notas do canto
+  - Toggle de tema dark/light
+  - Botão minimizar para voltar ao builder
+
+### Deck de Expansão (`/ensaio`)
+- Flashcards dos cantos com status `nova`, `geladeira` ou `estudando`
+- Três ações por cartão: **Ignorar** (pula), **Já Dominamos** (→ `dominada`), **Vamos Ensaiar** (→ `estudando`)
+- Barra de progresso e estado vazio com recarregamento
+- Novas músicas valem +50 pts no ranking da comunidade
+
+### Calendário Litúrgico (`/calendario`)
+- Visualização mensal com tempo e cor litúrgica
+- Filtros por ciclo (A/B/C) e tempo
+
+### Comunidade (`/comunidade`)
+- Ranking de ministérios por pontuação
+- Cadastro e listagem de eventos
+
+---
+
+## Começar
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev      # porta 3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+A API deve estar rodando em `http://localhost:3001`.  
+Configure em `src/lib/api.ts` se necessário.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Variável de ambiente (opcional)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```env
+# .env.local
+NEXT_PUBLIC_API_URL=http://localhost:3001
+```
 
-## Learn More
+---
 
-To learn more about Next.js, take a look at the following resources:
+## Estrutura relevante
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```
+src/
+├── app/
+│   ├── dashboard/        # Página principal + widget de liturgia
+│   ├── biblioteca/       # Catálogo de cantos
+│   ├── setlists/[id]/    # Builder + Modo Live
+│   ├── ensaio/           # Deck de flashcards
+│   └── calendario/       # Calendário litúrgico
+├── components/
+│   ├── AppLayout.tsx     # Shell autenticado + nav mobile
+│   ├── Sidebar.tsx       # Sidebar desktop
+│   ├── LiturgiaModal.tsx # Modal de leituras do dia
+│   └── Toast.tsx         # Notificações
+└── lib/
+    └── api.ts            # fetch autenticado com token JWT
+```
