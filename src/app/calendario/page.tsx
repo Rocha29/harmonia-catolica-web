@@ -1,427 +1,452 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import AppLayout from '@/components/AppLayout';
 import { apiFetch } from '@/lib/api';
 import Link from 'next/link';
-import { BookOpen, Plus, CalendarDays } from 'lucide-react';
-import LiturgiaModal, { type LiturgiaData } from '@/components/LiturgiaModal';
+import { ChevronLeft, ChevronRight, CalendarDays, BookOpen, Music, Plus, Loader2 } from 'lucide-react';
 
+/* ── Tipos ─────────────────────────────────────────── */
 type DiaLiturgico = {
-  id?: string;
   data: string;
   ciclo?: string;
   tempo?: string;
   domingo?: number;
   festa?: string;
-  graue?: string;       // cor em minúsculas: "branco", "verde", "roxo", "vermelho"
+  graue?: string;
   evangelho?: string;
-  leitura1?: string;
-  salmo?: string;
 };
 
-const COR_MAP: Record<string, { bg: string; text: string; dot: string; label: string }> = {
-  verde:    { bg: '#DCFCE7', text: '#166534', dot: '#16A34A', label: 'Verde' },
-  roxo:     { bg: '#F3E8FF', text: '#6B21A8', dot: '#7C3AED', label: 'Roxo' },
-  vermelho: { bg: '#FEE2E2', text: '#991B1B', dot: '#DC2626', label: 'Vermelho' },
-  branco:   { bg: '#F9FAFB', text: '#374151', dot: '#9CA3AF', label: 'Branco' },
-  rosa:     { bg: '#FCE7F3', text: '#9D174D', dot: '#EC4899', label: 'Rosa' },
+type LeituraItem = { ref: string; texto: string } | null;
+type SalmoItem   = { ref: string; refrao: string; texto: string } | null;
+
+type LeiturasDia = {
+  liturgia: string;
+  cor:      string;
+  leitura1: LeituraItem;
+  salmo:    SalmoItem;
+  leitura2: LeituraItem;
+  evangelho:LeituraItem;
 };
 
+type TabId = 'leitura1' | 'salmo' | 'leitura2' | 'evangelho';
+
+/* ── Constantes ─────────────────────────────────────── */
 const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
-const MESES_CURTO = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
-const DIAS_SEMANA = ['D','S','T','Q','Q','S','S'];
+const DIAS_SEMANA_ABREV = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+
+const COR_CONFIG: Record<string, { bg: string; text: string; ring: string; badge: string; label: string }> = {
+  verde:    { bg: 'rgba(22,163,74,0.08)',  text: '#166534', ring: '#16A34A', badge: '#DCFCE7', label: 'Verde' },
+  roxo:     { bg: 'rgba(124,58,237,0.08)', text: '#6B21A8', ring: '#7C3AED', badge: '#F3E8FF', label: 'Roxo' },
+  vermelho: { bg: 'rgba(220,38,38,0.08)',  text: '#991B1B', ring: '#DC2626', badge: '#FEE2E2', label: 'Vermelho' },
+  branco:   { bg: 'rgba(156,163,175,0.06)',text: '#4B5563', ring: '#9CA3AF', badge: '#F9FAFB', label: 'Branco' },
+  rosa:     { bg: 'rgba(236,72,153,0.08)', text: '#9D174D', ring: '#EC4899', badge: '#FCE7F3', label: 'Rosa' },
+};
 
 function corInfo(graue?: string) {
-  return COR_MAP[(graue ?? '').toLowerCase()] ?? { bg: '#EEF3FB', text: '#1B4F9B', dot: '#1B4F9B', label: '' };
+  return COR_CONFIG[(graue ?? '').toLowerCase()] ?? COR_CONFIG.branco;
 }
 
-function parsearEvangelho(texto?: string): { ref: string; corpo: string } {
-  if (!texto) return { ref: '', corpo: '' };
-  const partes = texto.split('\n\n');
-  if (partes.length >= 2) return { ref: partes[0].trim(), corpo: partes.slice(1).join('\n\n').trim() };
-  return { ref: '', corpo: texto.trim() };
+function toISO(ano: number, mes: number, dia: number) {
+  return `${ano}-${String(mes).padStart(2,'0')}-${String(dia).padStart(2,'0')}`;
 }
 
-function fmtDataLonga(dataISO: string) {
-  const d = new Date(dataISO + (dataISO.includes('T') ? '' : 'T12:00:00'));
-  return d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+function fmtLonga(iso: string) {
+  return new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', {
+    weekday:'long', day:'numeric', month:'long', year:'numeric',
+  });
 }
 
-function toDataStr(ano: number, mes: number, dia: number) {
-  return `${ano}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
-}
-
+/* ══════════════════════════════════════════════════════
+   COMPONENTE PRINCIPAL
+══════════════════════════════════════════════════════ */
 export default function CalendarioPage() {
-  const dataHojeStr = new Date().toISOString().split('T')[0];
+  const hojeISO = new Date().toISOString().split('T')[0];
 
-  const [proximos, setProximos] = useState<DiaLiturgico[]>([]);
-  const [diasMes, setDiasMes] = useState<DiaLiturgico[]>([]);
-  const [carregando, setCarregando] = useState(true);
   const [anoMes, setAnoMes] = useState(() => {
     const d = new Date();
     return { ano: d.getFullYear(), mes: d.getMonth() + 1 };
   });
+  const [diasMes, setDiasMes] = useState<DiaLiturgico[]>([]);
+  const [carregandoMes, setCarregandoMes]   = useState(true);
 
-  // Dia selecionado no painel de detalhe
-  const [diaDetalhe, setDiaDetalhe] = useState<DiaLiturgico | null>(null);
-  const [carregandoDetalhe, setCarregandoDetalhe] = useState(false);
-  const [expandirEvangelho, setExpandirEvangelho] = useState(false);
+  // Dia selecionado + suas leituras
+  const [diaISO, setDiaISO]       = useState<string | null>(null);
+  const [diaInfo, setDiaInfo]     = useState<DiaLiturgico | null>(null);
+  const [leituras, setLeituras]   = useState<LeiturasDia | null>(null);
+  const [carregandoLeit, setCarregandoLeit] = useState(false);
+  const [tab, setTab]             = useState<TabId>('leitura1');
 
-  // Leituras completas do dia atual (liturgia.up.railway.app — apenas hoje)
-  const [liturgiaHoje, setLiturgiaHoje] = useState<LiturgiaData | null>(null);
-  const [liturgiaAberta, setLiturgiaAberta] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
 
+  /* Carrega calendário do mês */
   useEffect(() => {
-    setCarregando(true);
-    Promise.all([
-      apiFetch('/api/calendario/proximos/semana').then(r => r.json()),
-      apiFetch(`/api/calendario?mes=${anoMes.mes}&ano=${anoMes.ano}`).then(r => r.json()),
-    ]).then(([dProx, dMes]) => {
-      if (dProx.success) setProximos(dProx.dados ?? []);
-      if (dMes.success) setDiasMes(dMes.dados ?? []);
-    }).catch(() => {}).finally(() => setCarregando(false));
+    setCarregandoMes(true);
+    apiFetch(`/api/calendario?mes=${anoMes.mes}&ano=${anoMes.ano}`)
+      .then(r => r.json())
+      .then(d => { if (d.success) setDiasMes(d.dados ?? []); })
+      .catch(() => {})
+      .finally(() => setCarregandoMes(false));
   }, [anoMes]);
 
-  // Buscar leituras completas de hoje (API externa — só funciona para o dia atual)
-  useEffect(() => {
-    fetch('https://liturgia.up.railway.app/')
-      .then(r => r.json())
-      .then(d => { if (d?.evangelho?.texto) setLiturgiaHoje(d); })
-      .catch(() => {});
-  }, []);
-
-  // Selecionar um dia: usa cache do mês ou busca sob demanda
-  const selecionarDia = useCallback(async (dataStr: string) => {
-    setExpandirEvangelho(false);
-    if (diaDetalhe?.data?.startsWith(dataStr)) {
-      setDiaDetalhe(null); // toggle off
-      return;
-    }
-    // Tenta usar o cache do mês carregado
-    const diasMap: Record<string, DiaLiturgico> = {};
-    diasMes.forEach(d => { diasMap[d.data?.split('T')[0] ?? ''] = d; });
-    if (diasMap[dataStr]) {
-      setDiaDetalhe(diasMap[dataStr]);
-      return;
-    }
-    // Busca sob demanda (dia fora do cache do mês)
-    setCarregandoDetalhe(true);
-    setDiaDetalhe(null);
-    try {
-      const res = await apiFetch(`/api/calendario/dia/${dataStr}`);
-      const json = await res.json();
-      if (json.success) setDiaDetalhe(json.dados);
-    } catch { /* ignore */ } finally {
-      setCarregandoDetalhe(false);
-    }
-  }, [diaDetalhe, diasMes]);
-
-  // Grid do mini-calendário
-  const primeiroDia = new Date(anoMes.ano, anoMes.mes - 1, 1).getDay();
-  const diasNoMes = new Date(anoMes.ano, anoMes.mes, 0).getDate();
+  /* Map de dias do mês */
   const diasMap: Record<string, DiaLiturgico> = {};
   diasMes.forEach(d => { diasMap[d.data?.split('T')[0] ?? ''] = d; });
 
+  /* Seleciona um dia e carrega leituras */
+  const selecionarDia = useCallback(async (iso: string) => {
+    if (iso === diaISO) { setDiaISO(null); setDiaInfo(null); setLeituras(null); return; }
+
+    // Cancela fetch anterior se ainda em andamento
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+
+    setDiaISO(iso);
+    setDiaInfo(diasMap[iso] ?? null);
+    setLeituras(null);
+    setCarregandoLeit(true);
+    setTab('leitura1');
+
+    try {
+      const res = await apiFetch(`/api/leituras/${iso}`);
+      if (ctrl.signal.aborted) return;
+      const json = await res.json();
+      if (!ctrl.signal.aborted && json.success && json.dados) {
+        setLeituras(json.dados);
+        // Atualiza diaInfo com dados mais ricos da API de leituras
+        setDiaInfo(prev => prev
+          ? { ...prev, festa: json.dados.liturgia || prev.festa, graue: (json.dados.cor || '').toLowerCase() || prev.graue }
+          : prev
+        );
+      }
+    } catch (e: any) {
+      if (e?.name !== 'AbortError') console.warn('leituras:', e);
+    } finally {
+      if (!ctrl.signal.aborted) setCarregandoLeit(false);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [diaISO, diasMes]);
+
+  /* Navegação de mês */
   function navMes(delta: number) {
+    setDiaISO(null); setDiaInfo(null); setLeituras(null);
     setAnoMes(a => {
       const d = new Date(a.ano, a.mes - 1 + delta);
       return { ano: d.getFullYear(), mes: d.getMonth() + 1 };
     });
   }
 
-  const detalheDataStr = diaDetalhe?.data?.split('T')[0] ?? '';
-  const detalheEHoje = detalheDataStr === dataHojeStr;
-  const { ref: evRef, corpo: evCorpo } = parsearEvangelho(diaDetalhe?.evangelho ?? undefined);
+  const primeiroDia  = new Date(anoMes.ano, anoMes.mes - 1, 1).getDay();
+  const diasNoMes    = new Date(anoMes.ano, anoMes.mes, 0).getDate();
+
+  const c = corInfo(diaInfo?.graue);
+  const tabsDisponiveis: { id: TabId; label: string }[] = [
+    { id: 'leitura1', label: '1ª Leitura' },
+    { id: 'salmo',    label: 'Salmo' },
+    ...(leituras?.leitura2 ? [{ id: 'leitura2' as TabId, label: '2ª Leitura' }] : []),
+    { id: 'evangelho', label: 'Evangelho' },
+  ];
 
   return (
     <AppLayout>
-      <div className="p-8">
-        <h2 className="text-2xl font-bold mb-6" style={{ color: 'var(--text)' }}>📅 Calendário Litúrgico</h2>
+      <div className="min-h-screen" style={{ background: 'var(--page-bg)' }}>
+        <div className="max-w-7xl mx-auto px-6 py-8">
 
-        {carregando ? (
-          <div className="flex flex-col items-center py-24 gap-4">
-            <div className="w-10 h-10 border-4 border-t-transparent rounded-full animate-spin"
-              style={{ borderColor: 'var(--primary)', borderTopColor: 'transparent' }} />
-            <p style={{ color: 'var(--text-muted)' }}>Carregando calendário...</p>
+          {/* ── Page header ───────────────────────────── */}
+          <div className="flex items-center justify-between mb-8">
+            <div>
+              <h1 className="text-2xl font-black tracking-tight" style={{ color: 'var(--text)' }}>
+                Calendário Litúrgico
+              </h1>
+              <p className="text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                Clique em qualquer dia para ver as leituras e planejar a setlist
+              </p>
+            </div>
+            <button onClick={() => {
+              const d = new Date();
+              setAnoMes({ ano: d.getFullYear(), mes: d.getMonth() + 1 });
+              selecionarDia(hojeISO);
+            }}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition hover:opacity-80"
+              style={{ background: 'var(--primary)', color: '#fff' }}>
+              <CalendarDays size={15} /> Hoje
+            </button>
           </div>
-        ) : (
-          <div className="grid grid-cols-3 gap-6">
 
-            {/* ── Coluna principal ── */}
-            <div className="col-span-2 space-y-6">
+          {/* ── Layout 2 colunas ──────────────────────── */}
+          <div className="flex gap-6 items-start">
 
-              {/* Próximos 7 dias */}
-              <div>
-                <h4 className="font-semibold mb-3 text-sm uppercase tracking-widest"
-                  style={{ color: 'var(--text-muted)' }}>
-                  Próximos 7 dias
-                </h4>
-                <div className="space-y-2">
-                  {proximos.map((d, i) => {
-                    const c = corInfo(d.graue);
-                    const dataStr = d.data?.split('T')[0] ?? '';
-                    const selecionado = detalheDataStr === dataStr;
-                    const { ref: ref7, corpo: corpo7 } = parsearEvangelho(d.evangelho ?? undefined);
-                    return (
-                      <button key={i} onClick={() => selecionarDia(dataStr)}
-                        className="w-full text-left rounded-xl border transition hover:shadow-sm"
-                        style={{
-                          background: 'var(--card-bg)',
-                          borderColor: selecionado ? 'var(--primary)' : 'var(--border)',
-                          borderWidth: selecionado ? 2 : 1,
-                        }}>
-                        <div className="flex items-center gap-3 p-4">
-                          <div className="w-11 h-11 rounded-xl flex flex-col items-center justify-center shrink-0"
-                            style={{ background: c.bg }}>
-                            <span className="text-sm font-black leading-none" style={{ color: c.text }}>
-                              {new Date(dataStr + 'T12:00:00').getDate()}
+            {/* ══ Calendário ════════════════════════════ */}
+            <div className="flex-1 min-w-0">
+              <div className="rounded-2xl overflow-hidden border"
+                style={{ background: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+
+                {/* Cabeçalho do mês */}
+                <div className="flex items-center justify-between px-6 py-4 border-b"
+                  style={{ borderColor: 'var(--border)' }}>
+                  <button onClick={() => navMes(-1)}
+                    className="w-8 h-8 rounded-lg flex items-center justify-center transition hover:opacity-70"
+                    style={{ background: 'var(--page-bg)', color: 'var(--text)' }}>
+                    <ChevronLeft size={16} />
+                  </button>
+                  <h2 className="text-lg font-black" style={{ color: 'var(--text)' }}>
+                    {MESES[anoMes.mes - 1]} {anoMes.ano}
+                  </h2>
+                  <button onClick={() => navMes(1)}
+                    className="w-8 h-8 rounded-lg flex items-center justify-center transition hover:opacity-70"
+                    style={{ background: 'var(--page-bg)', color: 'var(--text)' }}>
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+
+                {/* Grid do calendário */}
+                <div className="p-4">
+                  {/* Cabeçalho dias da semana */}
+                  <div className="grid grid-cols-7 mb-2">
+                    {DIAS_SEMANA_ABREV.map(d => (
+                      <div key={d} className="text-center text-xs font-bold py-2"
+                        style={{ color: 'var(--text-muted)' }}>{d}</div>
+                    ))}
+                  </div>
+
+                  {/* Células dos dias */}
+                  {carregandoMes ? (
+                    <div className="h-64 flex items-center justify-center">
+                      <Loader2 size={24} className="animate-spin" style={{ color: 'var(--primary)' }} />
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-7 gap-1">
+                      {Array.from({ length: primeiroDia }).map((_, i) => <div key={`e${i}`} />)}
+                      {Array.from({ length: diasNoMes }).map((_, i) => {
+                        const dia      = i + 1;
+                        const iso      = toISO(anoMes.ano, anoMes.mes, dia);
+                        const diaLit   = diasMap[iso];
+                        const cor      = corInfo(diaLit?.graue);
+                        const eHoje    = iso === hojeISO;
+                        const eSel     = iso === diaISO;
+                        const temDados = !!diaLit;
+
+                        return (
+                          <button key={dia} onClick={() => selecionarDia(iso)}
+                            title={diaLit?.festa || iso}
+                            className="group relative flex flex-col items-center justify-start rounded-xl p-2 transition-all duration-150 hover:scale-105 cursor-pointer"
+                            style={{
+                              minHeight: '64px',
+                              background: eSel
+                                ? 'var(--primary)'
+                                : eHoje
+                                  ? 'var(--primary-light)'
+                                  : temDados
+                                    ? cor.bg
+                                    : 'transparent',
+                              outline: eHoje && !eSel ? `2px solid var(--primary)` : 'none',
+                              outlineOffset: '-2px',
+                            }}>
+
+                            {/* Número do dia */}
+                            <span className="text-sm font-black leading-none"
+                              style={{ color: eSel ? '#fff' : eHoje ? 'var(--primary)' : temDados ? cor.text : 'var(--text-muted)' }}>
+                              {dia}
                             </span>
-                            <span className="text-[10px] leading-none mt-0.5 uppercase font-bold" style={{ color: c.text }}>
-                              {MESES_CURTO[new Date(dataStr + 'T12:00:00').getMonth()]}
-                            </span>
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p className="font-semibold text-sm truncate" style={{ color: 'var(--text)' }}>
-                              {d.festa || 'Dia Comum'}
-                            </p>
-                            <p className="text-xs capitalize mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                              {new Date(dataStr + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long' })}
-                              {d.tempo ? ` · ${d.tempo}` : ''}
-                              {d.ciclo ? ` · Ciclo ${d.ciclo}` : ''}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            {c.dot && <span className="w-2.5 h-2.5 rounded-full" style={{ background: c.dot }} />}
-                            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{selecionado ? '▲' : '▼'}</span>
-                          </div>
-                        </div>
 
-                        {/* Evangelho inline quando expandido */}
-                        {selecionado && d.evangelho && (
-                          <div className="px-4 pb-4 border-t" style={{ borderColor: 'var(--border-light)' }}>
-                            {ref7 && (
-                              <p className="text-xs font-black uppercase tracking-widest mt-3 mb-1"
-                                style={{ color: 'var(--primary)' }}>
-                                Evangelho · {ref7}
-                              </p>
+                            {/* Título da celebração (truncado) */}
+                            {temDados && diaLit.festa && (
+                              <span className="text-[9px] leading-tight mt-1 text-center line-clamp-2 w-full font-medium"
+                                style={{ color: eSel ? 'rgba(255,255,255,0.8)' : cor.text }}>
+                                {diaLit.festa}
+                              </span>
                             )}
-                            <p className="text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                              {corpo7 || d.evangelho}
-                            </p>
-                          </div>
-                        )}
-                        {selecionado && !d.evangelho && (
-                          <div className="px-4 pb-3 pt-2 border-t text-xs" style={{ borderColor: 'var(--border-light)', color: 'var(--text-muted)' }}>
-                            Evangelho ainda não disponível para este dia.
-                          </div>
-                        )}
-                      </button>
-                    );
-                  })}
+
+                            {/* Dot de cor no canto inferior */}
+                            {temDados && !eSel && (
+                              <span className="absolute bottom-1 right-1 w-1.5 h-1.5 rounded-full"
+                                style={{ background: cor.ring }} />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Legenda de cores */}
+                <div className="px-4 pb-4 pt-0">
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 pt-3 border-t"
+                    style={{ borderColor: 'var(--border-light)' }}>
+                    {Object.values(COR_CONFIG).map(v => (
+                      <div key={v.label} className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full shrink-0" style={{ background: v.ring }} />
+                        <span className="text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>{v.label}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* ── Coluna direita ── */}
-            <div className="space-y-4 self-start sticky top-6">
+            {/* ══ Painel lateral ════════════════════════ */}
+            <div className="w-96 shrink-0 sticky top-6 space-y-4">
 
-              {/* Mini-calendário */}
-              <div className="rounded-2xl border p-4" style={{ background: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-                <div className="flex items-center justify-between mb-4">
-                  <button onClick={() => navMes(-1)}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center transition hover:bg-gray-100 text-sm"
-                    style={{ color: 'var(--text-muted)' }}>←
-                  </button>
-                  <p className="font-semibold text-sm" style={{ color: 'var(--text)' }}>
-                    {MESES[anoMes.mes - 1]} {anoMes.ano}
+              {/* Placeholder quando nada selecionado */}
+              {!diaISO && (
+                <div className="rounded-2xl border border-dashed p-10 text-center"
+                  style={{ borderColor: 'var(--border)' }}>
+                  <CalendarDays size={36} className="mx-auto mb-3 opacity-20" style={{ color: 'var(--primary)' }} />
+                  <p className="font-bold text-sm" style={{ color: 'var(--text-muted)' }}>Selecione um dia</p>
+                  <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+                    Clique em qualquer data para ver as leituras do dia
                   </p>
-                  <button onClick={() => navMes(1)}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center transition hover:bg-gray-100 text-sm"
-                    style={{ color: 'var(--text-muted)' }}>→
-                  </button>
-                </div>
-
-                {/* Dias da semana */}
-                <div className="grid grid-cols-7 mb-1">
-                  {DIAS_SEMANA.map((d, i) => (
-                    <div key={i} className="text-center text-xs font-semibold py-1" style={{ color: 'var(--text-muted)' }}>{d}</div>
-                  ))}
-                </div>
-
-                {/* Grid de dias — TODOS clicáveis */}
-                <div className="grid grid-cols-7 gap-0.5">
-                  {Array.from({ length: primeiroDia }).map((_, i) => <div key={`e${i}`} />)}
-                  {Array.from({ length: diasNoMes }).map((_, i) => {
-                    const dia = i + 1;
-                    const dataStr = toDataStr(anoMes.ano, anoMes.mes, dia);
-                    const diaLit = diasMap[dataStr];
-                    const c = corInfo(diaLit?.graue);
-                    const eHoje = dataStr === dataHojeStr;
-                    const eSelecionado = detalheDataStr === dataStr;
-
-                    return (
-                      <button key={dia} onClick={() => selecionarDia(dataStr)}
-                        className="aspect-square flex items-center justify-center rounded-lg text-xs font-medium transition relative"
-                        style={{
-                          background: eSelecionado
-                            ? 'var(--primary)'
-                            : eHoje
-                              ? '#0d3272'
-                              : diaLit
-                                ? c.bg
-                                : 'transparent',
-                          color: eSelecionado || eHoje
-                            ? '#fff'
-                            : diaLit
-                              ? c.text
-                              : 'var(--text-muted)',
-                          cursor: 'pointer',
-                          outline: eHoje && !eSelecionado ? '2px solid var(--primary)' : 'none',
-                        }}
-                        title={diaLit?.festa || dataStr}>
-                        {dia}
-                        {diaLit && !eHoje && !eSelecionado && (
-                          <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full"
-                            style={{ background: c.dot }} />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Legenda */}
-                <div className="mt-4 pt-3 border-t grid grid-cols-2 gap-1.5" style={{ borderColor: 'var(--border-light)' }}>
-                  {Object.entries(COR_MAP).map(([, v]) => (
-                    <div key={v.label} className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full shrink-0" style={{ background: v.dot }} />
-                      <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{v.label}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* ── Painel de detalhe do dia selecionado ── */}
-              {carregandoDetalhe && (
-                <div className="rounded-2xl border p-6 flex items-center justify-center gap-3"
-                  style={{ background: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-                  <div className="w-5 h-5 border-2 border-t-transparent rounded-full animate-spin"
-                    style={{ borderColor: 'var(--primary)', borderTopColor: 'transparent' }} />
-                  <span className="text-sm" style={{ color: 'var(--text-muted)' }}>Buscando leituras...</span>
                 </div>
               )}
 
-              {diaDetalhe && !carregandoDetalhe && (() => {
-                const c = corInfo(diaDetalhe.graue);
-                return (
-                  <div className="rounded-2xl border overflow-hidden"
-                    style={{ background: 'var(--card-bg)', borderColor: 'var(--primary)', borderWidth: 2 }}>
+              {/* Painel de detalhe */}
+              {diaISO && (
+                <div className="rounded-2xl border overflow-hidden"
+                  style={{ background: 'var(--card-bg)', borderColor: 'var(--border)' }}>
 
-                    {/* Header do painel */}
-                    <div className="px-4 py-3 flex items-start gap-2"
-                      style={{ background: c.bg }}>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-0.5">
-                          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: c.dot }} />
+                  {/* Header colorido */}
+                  <div className="px-5 py-4" style={{ background: c.bg }}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className="w-3 h-3 rounded-full shrink-0" style={{ background: c.ring }} />
                           <span className="text-xs font-black uppercase tracking-wider" style={{ color: c.text }}>
-                            {c.label} · {diaDetalhe.tempo || 'Tempo Comum'}
+                            {c.label}
                           </span>
+                          {diaISO === hojeISO && (
+                            <span className="text-[10px] font-black px-2 py-0.5 rounded-full"
+                              style={{ background: 'var(--primary)', color: '#fff' }}>HOJE</span>
+                          )}
                         </div>
-                        <p className="text-xs font-semibold capitalize truncate" style={{ color: c.text }}>
-                          {fmtDataLonga(detalheDataStr)}
+                        <p className="text-sm font-bold capitalize" style={{ color: c.text }}>
+                          {fmtLonga(diaISO)}
                         </p>
                       </div>
-                      {detalheEHoje && (
-                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full shrink-0"
-                          style={{ background: 'var(--primary)', color: '#fff' }}>HOJE</span>
-                      )}
                     </div>
 
-                    {/* Festa / título */}
-                    {diaDetalhe.festa && (
-                      <div className="px-4 py-2 border-b" style={{ borderColor: 'var(--border-light)' }}>
-                        <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>{diaDetalhe.festa}</p>
-                        {diaDetalhe.ciclo && (
-                          <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                            Ciclo {diaDetalhe.ciclo}{diaDetalhe.domingo ? ` · ${diaDetalhe.domingo}º domingo` : ''}
-                          </p>
+                    {/* Nome da celebração */}
+                    {(diaInfo?.festa || leituras?.liturgia) && (
+                      <p className="text-base font-black mt-2 leading-snug" style={{ color: c.text }}>
+                        {leituras?.liturgia || diaInfo?.festa}
+                      </p>
+                    )}
+                    {diaInfo?.tempo && (
+                      <p className="text-xs mt-0.5 opacity-70" style={{ color: c.text }}>
+                        {diaInfo.tempo}{diaInfo.ciclo ? ` · Ciclo ${diaInfo.ciclo}` : ''}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* ── Leituras ──────────────────────── */}
+                  {carregandoLeit ? (
+                    <div className="py-12 flex flex-col items-center gap-3">
+                      <Loader2 size={22} className="animate-spin" style={{ color: 'var(--primary)' }} />
+                      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Buscando leituras...</p>
+                    </div>
+                  ) : leituras ? (
+                    <>
+                      {/* Tabs */}
+                      <div className="flex gap-1 px-4 pt-4 pb-0">
+                        {tabsDisponiveis.map(t => (
+                          <button key={t.id} onClick={() => setTab(t.id)}
+                            className="px-3 py-1.5 rounded-lg text-xs font-bold transition"
+                            style={{
+                              background: tab === t.id ? 'var(--primary)' : 'var(--page-bg)',
+                              color: tab === t.id ? '#fff' : 'var(--text-muted)',
+                            }}>
+                            {t.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Conteúdo da tab */}
+                      <div className="px-5 py-4 max-h-80 overflow-y-auto">
+                        {tab === 'leitura1' && leituras.leitura1 && (
+                          <LeituraConteudo ref={leituras.leitura1.ref} texto={leituras.leitura1.texto} />
+                        )}
+                        {tab === 'salmo' && leituras.salmo && (
+                          <SalmoConteudo item={leituras.salmo} />
+                        )}
+                        {tab === 'leitura2' && leituras.leitura2 && (
+                          <LeituraConteudo ref={leituras.leitura2.ref} texto={leituras.leitura2.texto} />
+                        )}
+                        {tab === 'evangelho' && leituras.evangelho && (
+                          <LeituraConteudo ref={leituras.evangelho.ref} texto={leituras.evangelho.texto} destaque />
                         )}
                       </div>
-                    )}
-
-                    {/* Evangelho */}
-                    <div className="px-4 py-3">
-                      {diaDetalhe.evangelho ? (
-                        <>
-                          <p className="text-[10px] font-black uppercase tracking-widest mb-2"
-                            style={{ color: 'var(--primary)' }}>
-                            <BookOpen size={10} className="inline mr-1" />
-                            Evangelho{evRef ? ` · ${evRef}` : ''}
-                          </p>
-                          <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                            {expandirEvangelho || evCorpo.length <= 280
-                              ? evCorpo || diaDetalhe.evangelho
-                              : (evCorpo || diaDetalhe.evangelho).slice(0, 280) + '…'}
-                          </p>
-                          {evCorpo.length > 280 && (
-                            <button onClick={() => setExpandirEvangelho(v => !v)}
-                              className="text-[10px] font-bold mt-1.5 hover:underline"
-                              style={{ color: 'var(--primary)' }}>
-                              {expandirEvangelho ? 'Ver menos ▲' : 'Ver completo ▼'}
-                            </button>
-                          )}
-                        </>
-                      ) : (
-                        <p className="text-xs italic" style={{ color: 'var(--text-muted)' }}>
-                          Evangelho ainda não disponível para esta data.
-                        </p>
-                      )}
-                    </div>
-
-                    {/* CTAs */}
-                    <div className="px-4 pb-4 space-y-2">
-                      <Link href="/setlists"
-                        className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl text-sm font-black text-white transition hover:opacity-90"
-                        style={{ background: 'var(--primary)' }}>
-                        <Plus size={14} /> Criar Setlist para este Dia
-                      </Link>
-
-                      {detalheEHoje && liturgiaHoje && (
-                        <button onClick={() => setLiturgiaAberta(true)}
-                          className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl text-sm font-bold transition hover:opacity-80"
-                          style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}>
-                          <BookOpen size={14} /> Leituras Completas
-                        </button>
-                      )}
-
-                      <p className="text-[10px] text-center" style={{ color: 'var(--text-muted)' }}>
-                        {detalheEHoje
-                          ? 'Leituras completas disponíveis para o dia atual'
-                          : 'Leituras completas disponíveis apenas para o dia atual'}
+                    </>
+                  ) : (
+                    <div className="px-5 py-6 text-center">
+                      <p className="text-xs italic" style={{ color: 'var(--text-muted)' }}>
+                        Leituras não disponíveis para esta data.
                       </p>
                     </div>
-                  </div>
-                );
-              })()}
+                  )}
 
-              {/* Dica quando nada está selecionado */}
-              {!diaDetalhe && !carregandoDetalhe && (
-                <div className="rounded-2xl border border-dashed p-5 text-center"
-                  style={{ borderColor: 'var(--border)' }}>
-                  <CalendarDays size={28} className="mx-auto mb-2 opacity-30" style={{ color: 'var(--primary)' }} />
-                  <p className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                    Clique em qualquer dia para ver<br />as leituras e planejar a setlist
-                  </p>
+                  {/* ── CTAs ──────────────────────────── */}
+                  <div className="px-5 pb-5 pt-3 space-y-2 border-t" style={{ borderColor: 'var(--border-light)' }}>
+                    <Link href="/setlists"
+                      className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl text-sm font-black text-white transition hover:opacity-90"
+                      style={{ background: 'var(--primary)' }}>
+                      <Plus size={14} /> Criar Setlist para este Dia
+                    </Link>
+                    {leituras?.evangelho && (
+                      <Link href="/biblioteca"
+                        className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl text-sm font-bold transition hover:opacity-80"
+                        style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}>
+                        <Music size={14} /> Buscar Músicas para o Evangelho
+                      </Link>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
           </div>
-        )}
+        </div>
       </div>
-
-      {liturgiaHoje && liturgiaAberta && (
-        <LiturgiaModal dados={liturgiaHoje} onClose={() => setLiturgiaAberta(false)} />
-      )}
     </AppLayout>
+  );
+}
+
+/* ── Sub-componentes ──────────────────────────────── */
+function LeituraConteudo({ ref: referencia, texto, destaque = false }: {
+  ref: string; texto: string; destaque?: boolean;
+}) {
+  return (
+    <div className="space-y-3">
+      {referencia && (
+        <p className="text-xs font-black uppercase tracking-widest"
+          style={{ color: destaque ? '#DC2626' : 'var(--primary)' }}>
+          {referencia}
+        </p>
+      )}
+      <p className="text-sm leading-relaxed whitespace-pre-wrap" style={{ color: 'var(--text)' }}>
+        {texto}
+      </p>
+    </div>
+  );
+}
+
+function SalmoConteudo({ item }: { item: NonNullable<SalmoItem> }) {
+  return (
+    <div className="space-y-3">
+      {item.ref && (
+        <p className="text-xs font-black uppercase tracking-widest" style={{ color: 'var(--primary)' }}>
+          {item.ref}
+        </p>
+      )}
+      {item.refrao && (
+        <div className="px-4 py-3 rounded-xl border-l-4"
+          style={{ background: 'var(--primary-light)', borderColor: 'var(--primary)' }}>
+          <p className="text-sm font-bold italic" style={{ color: 'var(--primary)' }}>
+            Refrão: {item.refrao}
+          </p>
+        </div>
+      )}
+      <p className="text-sm leading-relaxed whitespace-pre-wrap" style={{ color: 'var(--text)' }}>
+        {item.texto}
+      </p>
+    </div>
   );
 }
